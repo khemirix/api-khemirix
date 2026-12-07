@@ -35,22 +35,35 @@ async def fetch_master_m3u8(tmdb_id: str, media_type: str = "movie", season: int
 
     master_url_captured = None
     master_response_body = None
+    debug_events = []
 
     async def on_request(request):
         nonlocal master_url_captured
         url = request.url
-        if "nebula.bright67.online" in url and url.endswith("master.m3u8"):
+        if "nebula.bright67.online" in url and "master.m3u8" in url:
             master_url_captured = url
             print(f"[DEBUG] Captured master.m3u8 request: {url}")
+            debug_events.append(f"req:master:{url[:160]}")
+        elif "cinesrc.st/api/" in url or "q0sbvslkjwk6" in url:
+            debug_events.append(f"req:{request.method}:{url[:160]}")
 
     async def on_response(response):
         nonlocal master_response_body
-        if master_url_captured and response.url == master_url_captured:
+        url = response.url
+        if master_url_captured and url == master_url_captured:
             try:
                 master_response_body = await response.text()
                 print(f"[DEBUG] Captured master.m3u8 response: {len(master_response_body)} bytes")
+                debug_events.append(f"resp:master:{response.status}:{len(master_response_body)}")
             except Exception as e:
                 print(f"[DEBUG] Failed to read response: {e}")
+                debug_events.append(f"resp:master_err:{e}")
+        elif "cinesrc.st/api/" in url or "q0sbvslkjwk6" in url:
+            try:
+                body = await response.text()
+                debug_events.append(f"resp:{response.status}:{url[:120]}::{body[:120]}")
+            except Exception:
+                debug_events.append(f"resp:{response.status}:{url[:120]}::<no-body>")
 
     p = await async_playwright().start()
     browser = None
