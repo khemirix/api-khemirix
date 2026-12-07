@@ -100,6 +100,8 @@ async def fetch_master_m3u8(tmdb_id: str, media_type: str = "movie", season: int
 
         page.on("request", on_request)
         page.on("response", on_response)
+        page.on("pageerror", lambda e: debug_events.append(f"pageerror:{str(e)[:200]}"))
+        page.on("requestfailed", lambda r: debug_events.append(f"reqfailed:{r.url[:180]}:{r.failure}") if ("cinesrc.st/api" in r.url or "nebula" in r.url or "q0sbvslkjwk6" in r.url) else None)
 
         print(f"[DEBUG] Navigating to {embed_url}")
         try:
@@ -149,7 +151,7 @@ async def fetch_master_m3u8(tmdb_id: str, media_type: str = "movie", season: int
             pass
 
     if not master_response_body or not master_url_captured:
-        raise RuntimeError("master.m3u8 not captured - challenge may have failed or timed out")
+        tail = " | ".join(debug_events[-12:]); raise RuntimeError(f"master.m3u8 not captured - challenge may have failed or timed out. debug={tail}")
 
     return master_url_captured, master_response_body
 

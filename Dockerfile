@@ -30,5 +30,5 @@ COPY api.py .
 COPY cinesrc_core.py .
 
 # Single worker, ASGI (uvicorn worker required for FastAPI)
-# Render sets PORT env var; default 10000
-CMD gunicorn -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:${PORT:-10000} --workers 1 --timeout 300 --max-requests 100 api:app
+# Render/HF/Cloud Run set PORT env var
+CMD gunicorn -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:${PORT:-7860} --workers 1 --timeout 300 --max-requests 100 api:app
