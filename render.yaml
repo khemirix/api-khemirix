@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: ktv-stream-resolver
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: PORT
+        value: "10000"
+    healthCheckPath: /health
+    # Free tier: spins down after 15min inactivity, 30s request timeout
+    # Use /resolve-async for long-running challenge resolution
