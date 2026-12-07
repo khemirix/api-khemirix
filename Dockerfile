@@ -28,6 +28,6 @@ RUN python -m playwright install chromium --with-deps 2>/dev/null || true
 COPY api.py .
 COPY cinesrc_core.py .
 
-# Single worker, no threads, long timeout for async jobs
+# Single worker, ASGI (uvicorn worker required for FastAPI)
 # Render sets PORT env var; default 10000
-CMD gunicorn --bind 0.0.0.0:${PORT:-10000} --workers 1 --threads 1 --timeout 300 --max-requests 100 api:app
+CMD gunicorn -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:${PORT:-10000} --workers 1 --timeout 300 --max-requests 100 api:app
