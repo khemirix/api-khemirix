@@ -85,18 +85,37 @@ async def fetch_master_m3u8(tmdb_id: str, media_type: str = "movie", season: int
 
         print(f"[DEBUG] Navigating to {embed_url}")
         try:
-            await page.goto(embed_url, wait_until="networkidle", timeout=60000)
-            print("[DEBUG] Navigation complete")
+            await page.goto(embed_url, wait_until="domcontentloaded", timeout=45000)
+            print("[DEBUG] Navigation complete (domcontentloaded)")
         except Exception as e:
             print(f"[DEBUG] Navigation issue (continuing): {e}")
+            # fallback: try commit
+            try:
+                await page.goto(embed_url, wait_until="commit", timeout=30000)
+                print("[DEBUG] Navigation fallback (commit)")
+            except Exception as e2:
+                print(f"[DEBUG] Navigation fallback failed: {e2}")
+
+        # Give scripts time to initialize, then click to trigger player
+        await asyncio.sleep(3)
+        try:
+            await page.mouse.click(640, 360)
+        except Exception:
+            pass
 
         # Wait for challenge resolution (nebula request)
         print("[DEBUG] Waiting for master.m3u8 request...")
-        for i in range(35):  # max 35 seconds
+        for i in range(45):  # max 45 seconds
             await asyncio.sleep(1)
             if master_response_body:
                 print(f"[DEBUG] Got response after {i+1}s")
                 break
+            # retry click a couple times (some embeds need user gesture)
+            if i in (5, 12, 20):
+                try:
+                    await page.mouse.click(640, 360)
+                except Exception:
+                    pass
             if i % 5 == 0:
                 print(f"[DEBUG] Still waiting... ({i}s)")
 
