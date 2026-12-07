@@ -3,6 +3,7 @@ Core cinesrc stream resolution logic.
 Optimized for Render Free tier: stateless, no persistent browser.
 """
 import asyncio
+import os
 import re
 from typing import Optional, List, Dict, Any
 from urllib.parse import urljoin
@@ -54,17 +55,28 @@ async def fetch_master_m3u8(tmdb_id: str, media_type: str = "movie", season: int
     p = await async_playwright().start()
     browser = None
     try:
-        browser = await p.chromium.launch(
+        launch_kwargs = dict(
             headless=True,
             args=[
                 "--disable-blink-features=AutomationControlled",
                 "--no-sandbox",
                 "--disable-dev-shm-usage",
+                "--disable-gpu",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--disable-default-apps",
+                "--mute-audio",
+                "--no-first-run",
             ],
         )
+        chromium_path = os.environ.get("CHROMIUM_PATH")
+        if chromium_path and os.path.exists(chromium_path):
+            launch_kwargs["executable_path"] = chromium_path
+
+        browser = await p.chromium.launch(**launch_kwargs)
         context = await browser.new_context(
             user_agent=HLS_HEADERS["User-Agent"],
-            viewport={"width": 1707, "height": 1067},
+            viewport={"width": 1280, "height": 720},
         )
         page = await context.new_page()
 

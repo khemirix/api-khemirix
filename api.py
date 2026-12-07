@@ -10,6 +10,9 @@ Endpoints:
 - GET  /play/{tmdb_id}            - Direct redirect to variant playlist URL
 """
 import asyncio
+import json
+import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Optional, Dict, Any
@@ -48,8 +51,39 @@ def to_showbox_links(result: Dict[str, Any]) -> list[Dict[str, Any]]:
     return links
 
 
-# In-memory job store (use Redis for production scaling)
+# Simple file-backed job store (survives worker restart on Render)
+JOBS_DIR = os.environ.get("JOBS_DIR", "/tmp/ktv-jobs")
+os.makedirs(JOBS_DIR, exist_ok=True)
 jobs: Dict[str, Dict] = {}
+
+
+def _job_path(job_id: str) -> str:
+    safe = "".join(c for c in job_id if c.isalnum() or c in "-_")
+    return os.path.join(JOBS_DIR, f"{safe}.json")
+
+
+def _save_job(job_id: str, data: Dict[str, Any]) -> None:
+    jobs[job_id] = data
+    try:
+        with open(_job_path(job_id), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+
+
+def _load_job(job_id: str) -> Optional[Dict[str, Any]]:
+    if job_id in jobs:
+        return jobs[job_id]
+    p = _job_path(job_id)
+    if os.path.exists(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            jobs[job_id] = data
+            return data
+        except Exception:
+            return None
+    return None
 
 
 @asynccontextmanager
@@ -155,7 +189,7 @@ async def resolve_async(job: JobCreate):
         raise HTTPException(400, "TV requires season and episode")
 
     job_id = str(uuid.uuid4())
-    jobs[job_id] = {"job_id": job_id, "status": "pending", "result": None, "error": None}
+    _save_job(job_id, {"job_id": job_id, "status": "pending", "result": None, "error": None, "created_at": time.time()})
 
     async def worker():
         try:
@@ -163,30 +197,31 @@ async def resolve_async(job: JobCreate):
                 job.tmdb_id, job.media_type, job.season, job.episode, job.quality
             )
             result["links"] = to_showbox_links(result)
-            jobs[job_id] = {
+            _save_job(job_id, {
                 "job_id": job_id,
                 "status": "done",
-                "result": StreamResponse(**result),
+                "result": StreamResponse(**result).model_dump(),
                 "error": None,
-            }
+            })
         except Exception as e:
-            jobs[job_id] = {
+            _save_job(job_id, {
                 "job_id": job_id,
                 "status": "error",
                 "result": None,
                 "error": str(e),
-            }
+            })
 
     asyncio.create_task(worker())
-    return JobStatus(**jobs[job_id])
+    return JobStatus(**_load_job(job_id))
 
 
 @app.get("/job/{job_id}", response_model=JobStatus)
 async def get_job(job_id: str):
     """Poll job status."""
-    if job_id not in jobs:
+    data = _load_job(job_id)
+    if not data:
         raise HTTPException(404, "Job not found")
-    return JobStatus(**jobs[job_id])
+    return JobStatus(**data)
 
 
 @app.get("/play/{tmdb_id}")
