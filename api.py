@@ -1,4 +1,4 @@
-"""
+﻿"""
 FastAPI service for ktv stream resolver.
 Deploy to Render Free tier.
 
@@ -56,6 +56,9 @@ JOBS_DIR = os.environ.get("JOBS_DIR", "/tmp/ktv-jobs")
 os.makedirs(JOBS_DIR, exist_ok=True)
 jobs: Dict[str, Dict] = {}
 
+# Prevent concurrent Playwright runs (memory safety on 512MB)
+resolve_lock = asyncio.Lock()
+
 
 def _job_path(job_id: str) -> str:
     safe = "".join(c for c in job_id if c.isalnum() or c in "-_")
@@ -109,7 +112,7 @@ app.add_middleware(
 )
 
 
-# ─── Models ──────────────────────────────────────────────────────────────
+# â”€â”€â”€ Models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 class StreamResponse(BaseModel):
     tmdb_id: str
@@ -149,7 +152,7 @@ class PlayQuery(BaseModel):
     quality: str = "best"
 
 
-# ─── Endpoints ───────────────────────────────────────────────────────────
+# â”€â”€â”€ Endpoints â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 @app.get("/health")
 async def health():
@@ -172,7 +175,8 @@ async def resolve_sync(
         raise HTTPException(400, "TV requires season and episode")
 
     try:
-        result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
+        async with resolve_lock:
+            result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
         result["links"] = to_showbox_links(result)
         return StreamResponse(**result)
     except Exception as e:
@@ -193,9 +197,10 @@ async def resolve_async(job: JobCreate):
 
     async def worker():
         try:
-            result = await resolve_stream(
-                job.tmdb_id, job.media_type, job.season, job.episode, job.quality
-            )
+            async with resolve_lock:
+                result = await resolve_stream(
+                    job.tmdb_id, job.media_type, job.season, job.episode, job.quality
+                )
             result["links"] = to_showbox_links(result)
             _save_job(job_id, {
                 "job_id": job_id,
@@ -240,7 +245,8 @@ async def play_redirect(
         raise HTTPException(400, "TV requires season and episode")
 
     try:
-        result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
+        async with resolve_lock:
+            result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
         variant_url = result["variant_url"]
         # Return JSON with URL (clients can follow redirect if needed)
         return {"variant_url": variant_url, "redirect": variant_url}
@@ -266,7 +272,8 @@ async def stream_link(
         raise HTTPException(400, "TV requires season and episode")
 
     try:
-        result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
+        async with resolve_lock:
+            result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
         return {
             "ok": True,
             "tmdb_id": tmdb_id,
@@ -297,7 +304,8 @@ async def api_resolve_compat(
     if media_type == "tv" and (season is None or episode is None):
         raise HTTPException(400, "TV requires season and episode")
     try:
-        result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
+        async with resolve_lock:
+            result = await resolve_stream(tmdb_id, media_type, season, episode, quality)
         links = to_showbox_links(result)
         return {
             "ok": True,
@@ -312,8 +320,10 @@ async def api_resolve_compat(
         return JSONResponse(status_code=500, content={"ok": False, "error": str(e), "links": []})
 
 
-# ─── CLI Test ────────────────────────────────────────────────────────────
+# â”€â”€â”€ CLI Test â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=10000)
+
+

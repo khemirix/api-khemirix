@@ -65,8 +65,12 @@ async def fetch_master_m3u8(tmdb_id: str, media_type: str = "movie", season: int
                 "--disable-extensions",
                 "--disable-background-networking",
                 "--disable-default-apps",
+                "--disable-software-rasterizer",
+                "--disable-features=Translate,BackForwardCache,AcceptCHFrame,MediaRouter,OptimizationHints",
                 "--mute-audio",
                 "--no-first-run",
+                "--no-zygote",
+                "--js-flags=--max-old-space-size=128",
             ],
         )
         chromium_path = os.environ.get("CHROMIUM_PATH")
@@ -78,6 +82,20 @@ async def fetch_master_m3u8(tmdb_id: str, media_type: str = "movie", season: int
             user_agent=HLS_HEADERS["User-Agent"],
             viewport={"width": 1280, "height": 720},
         )
+
+        # Block heavy resources to save memory on Render free tier
+        async def _route(route):
+            rtype = route.request.resource_type
+            url = route.request.url
+            if rtype in ("image", "font", "media", "stylesheet"):
+                await route.abort()
+            elif any(x in url for x in ["cineflix.st/api/track", "donut.js", "burger.js", "googletag", "doubleclick"]):
+                await route.abort()
+            else:
+                await route.continue_()
+
+        await context.route("**/*", _route)
+
         page = await context.new_page()
 
         page.on("request", on_request)
